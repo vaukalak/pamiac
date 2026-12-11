@@ -29,6 +29,7 @@ interface Properties {
   workspaceId: string | null;
   canEdit: boolean;
   isOwner: boolean;
+  requests: string | null;
   signedIn: boolean;
   spaceName: string | null;
 }
@@ -46,6 +47,7 @@ export function DocumentScreen(props: Properties) {
     workspaceId,
     canEdit,
     isOwner,
+    requests,
     signedIn,
     spaceName,
   } = props;
@@ -58,7 +60,14 @@ export function DocumentScreen(props: Properties) {
       <SaveState canEdit={canEdit} id={id} />
       <RequestEdit canEdit={canEdit} id={id} signedIn={signedIn} />
       {isOwner ? (
-        <DocumentOwnerActions id={id} kind={type} onShare={() => setSharing(true)} />
+        <DocumentOwnerActions
+          id={id}
+          kind={type}
+          requestId={isOwner ? requests : null}
+          visibility={shareState.visibility}
+          onShare={() => setSharing(true)}
+          onShared={(share) => setShareState(share)}
+        />
       ) : (
         <span className="badge">{shareState.visibility}</span>
       )}

@@ -160,7 +160,7 @@ describe("member leaving a workspace", () => {
     assert.match(page, /if \(!bundle\) notFound\(\)/);
     assert.match(
       page,
-      /<PrivateDocument id=\{id\} signedIn=\{Boolean\(user\)\} type=\{documentType\} \/>/,
+      /<PrivateDocument[\s\S]*requests=\{requests\}[\s\S]*signedIn=\{Boolean\(user\)\}[\s\S]*type=\{documentType\}/,
     );
     assert.doesNotMatch(page, /if \(access\.level === "none"\) notFound\(\)/);
   });

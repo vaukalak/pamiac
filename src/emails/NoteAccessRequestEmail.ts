@@ -10,20 +10,27 @@ import { EmailLayout } from "./components/EmailLayout.ts";
 
 interface Properties {
   requesterName: string;
+  requesterEmail?: string;
   noteTitle: string;
   viewUrl: string;
   approveUrl?: string;
 }
 
-const MANAGE = "You can manage access permissions in your workspace settings.";
+const MANAGE = "Share access opens this note’s requests, where you can allow this person in.";
 const FOOTER = "Pamiac · A shared mind for you and your agents.";
 
-function bodyCopy(requesterName: string, noteTitle: string) {
-  return `${requesterName} would like to access the note “${noteTitle}” in your workspace.`;
+function requesterLabel(name: string, email: string | undefined) {
+  const address = email?.trim() ?? "";
+  if (!address || name.trim().toLowerCase() === address.toLowerCase()) return name;
+  return `${name} (${address})`;
+}
+
+function bodyCopy(name: string, email: string | undefined, noteTitle: string) {
+  return `${requesterLabel(name, email)} would like to access the note “${noteTitle}” in your workspace.`;
 }
 
 export function NoteAccessRequestEmail(props: Properties) {
-  const { requesterName, noteTitle, viewUrl, approveUrl } = props;
+  const { requesterName, requesterEmail, noteTitle, viewUrl, approveUrl } = props;
   const approve = approveUrl && approveUrl !== viewUrl ? approveUrl : "";
 
   return createElement(
@@ -33,11 +40,11 @@ export function NoteAccessRequestEmail(props: Properties) {
     createElement(EmailIntro, {
       eyebrow: "ACCESS REQUEST",
       title: `${requesterName} requested access to a note`,
-      body: bodyCopy(requesterName, noteTitle),
+      body: bodyCopy(requesterName, requesterEmail, noteTitle),
     }),
     createElement(EmailDocumentCard, { title: noteTitle }),
     approve
-      ? createElement(EmailButton, { href: approve, label: "Approve request →" })
+      ? createElement(EmailButton, { href: approve, label: "Share access" })
       : createElement(EmailButton, { href: viewUrl, label: "View note" }),
     approve
       ? createElement(EmailButton, { href: viewUrl, label: "View note", tone: "secondary" })
@@ -49,12 +56,12 @@ export function NoteAccessRequestEmail(props: Properties) {
 }
 
 export function noteAccessRequestText(props: Properties) {
-  const { requesterName, noteTitle, viewUrl, approveUrl } = props;
+  const { requesterName, requesterEmail, noteTitle, viewUrl, approveUrl } = props;
   const approve = approveUrl && approveUrl !== viewUrl ? approveUrl : "";
   const lines = [
     "ACCESS REQUEST",
     `${requesterName} requested access to a note`,
-    bodyCopy(requesterName, noteTitle),
+    bodyCopy(requesterName, requesterEmail, noteTitle),
     noteTitle,
   ];
   if (approve) lines.push(approve);

@@ -55,10 +55,14 @@ describe("owner delete control", () => {
     assert.match(actions, /window\.confirm\("Delete this document\?"\)/);
     assert.match(actions, /method: "DELETE"/);
     assert.match(actions, /\{message \? <Alert>\{message\}<\/Alert> : null\}/);
-    assert.match(
-      screen,
-      /<DocumentOwnerActions id=\{id\} kind=\{type\} onShare=\{\(\) => setSharing\(true\)\} \/>/,
-    );
+    assert.match(screen, /<DocumentOwnerActions/);
+    assert.match(screen, /requestId=\{isOwner \? requests : null\}/);
+    assert.match(screen, /onShare=\{\(\) => setSharing\(true\)\}/);
+    assert.match(screen, /onShared=\{\(share\) => setShareState\(share\)\}/);
+    assert.match(actions, /<DocumentRequestsButton/);
+    const requests = read("../components/document/document-requests-button.tsx");
+    assert.match(requests, /Requests \(\$\{count\}\)/);
+    assert.match(requests, /"Requests"/);
   });
 });
 
