@@ -6,13 +6,28 @@ import {
   acceptImageUpload,
   IMAGE_CAP_ERROR,
   IMAGE_CONFIG_ERROR,
+  IMAGE_COUNT_ERROR,
+  IMAGE_RATE_ERROR,
+  IMAGE_RATE_LIMIT,
+  IMAGE_RATE_WINDOW_MS,
+  IMAGE_TOO_LARGE_ERROR,
   IMAGE_TYPE_ERROR,
   imageBytesThisMonth,
+  imageCountFits,
+  imageCountThisMonth,
   imageObjectKey,
   imagePublicUrl,
+  imageRateFits,
   imageRequestTooLarge,
   imageUploadFits,
+  imageUsageStart,
+  MAX_IMAGE_BASE64_LENGTH,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_DATA_LENGTH,
+  mcpImageBodyTooLarge,
   MONTHLY_IMAGE_BYTE_CAP,
+  MONTHLY_IMAGE_COUNT_CAP,
+  recentImageCount,
   resolveImageType,
   utcMonthWindow,
   type ImageUsageRow,
@@ -91,6 +106,32 @@ describe("monthly image quota", () => {
     assert.equal(imageBytesThisMonth([row("ada", 5, "2026-12-01T00:00:00.000Z")], "ada", now), 5);
     assert.equal(imageBytesThisMonth([row("ada", 5, "2027-01-01T00:00:00.000Z")], "ada", now), 0);
   });
+
+  it("counts this user's images in the UTC month and recent uploads across the boundary", () => {
+    const now = new Date("2026-11-01T00:05:00.000Z");
+    const rateStart = new Date(now.getTime() - IMAGE_RATE_WINDOW_MS);
+    assert.equal(rateStart.toISOString(), "2026-10-31T23:55:00.000Z");
+    assert.equal(imageUsageStart(now).toISOString(), rateStart.toISOString());
+    assert.equal(imageUsageStart(NOW).toISOString(), utcMonthWindow(NOW).start.toISOString());
+    const rows = [
+      row("ada", 10, "2026-10-31T23:54:59.999Z"),
+      row("ada", 20, rateStart.toISOString()),
+      row("ada", 30, "2026-10-31T23:59:00.000Z"),
+      row("ada", 40, "2026-11-01T00:00:00.000Z"),
+      row("ada", 50, "2026-11-01T00:04:00.000Z"),
+      row("grace", 70, "2026-11-01T00:04:00.000Z"),
+      row("ada", 80, "2026-12-01T00:00:00.000Z"),
+    ];
+    assert.equal(imageBytesThisMonth(rows, "ada", now), 40 + 50);
+    assert.equal(imageCountThisMonth(rows, "ada", now), 2);
+    assert.equal(recentImageCount(rows, "ada", now), 5);
+    assert.equal(recentImageCount(rows, "grace", now), 1);
+    assert.equal(MAX_IMAGE_BASE64_LENGTH, 4 * Math.ceil(MAX_IMAGE_BYTES / 3));
+    assert.equal(
+      MAX_IMAGE_DATA_LENGTH,
+      MAX_IMAGE_BASE64_LENGTH + Math.ceil(MAX_IMAGE_BASE64_LENGTH / 64),
+    );
+  });
 });
 
 describe("image upload acceptance", () => {
@@ -105,6 +146,8 @@ describe("image upload acceptance", () => {
       bytes: JPEG,
       declaredType: "image/jpeg",
       usedBytes: 0,
+      usedCount: 0,
+      recentCount: 0,
       publicBaseUrl: base,
       key: "abc123.jpg",
       putObject: async (object) => {
@@ -151,24 +194,184 @@ describe("image upload acceptance", () => {
     assert.equal(resolveImageType(PNG, "")?.contentType, "image/png");
   });
 
-  it("allows a file that lands on 50 MB and rejects one byte past it", async () => {
+  it("allows an 8 MB file and rejects one byte past the per-file limit", async () => {
+    const exact = await accept({ bytes: jpegOf(MAX_IMAGE_BYTES) });
+    assert.equal(exact.result.url, "https://images.example/abc123.jpg");
+    assert.equal(exact.stored[0]?.byteSize, MAX_IMAGE_BYTES);
+    assert.equal(exact.puts.length, 1);
+    let puts = 0;
+    let records = 0;
+    await assert.rejects(
+      () =>
+        accept({
+          bytes: jpegOf(MAX_IMAGE_BYTES + 1),
+          putObject: async () => {
+            puts += 1;
+          },
+          record: async () => {
+            records += 1;
+          },
+        }),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.status === 413 &&
+        error.message === IMAGE_TOO_LARGE_ERROR,
+    );
+    assert.equal(puts, 0);
+    assert.equal(records, 0);
+  });
+
+  it("allows a file that fills the remaining monthly bytes and rejects one more used byte", async () => {
     const used = imageBytesThisMonth(
       [row("ada", CAP, "2026-09-15T00:00:00.000Z"), row("grace", CAP, "2026-10-15T00:00:00.000Z")],
       "ada",
       NOW,
     );
     assert.equal(used, 0);
-    const exact = await accept({ bytes: jpegOf(CAP), usedBytes: used });
-    assert.equal(exact.result.url, "https://images.example/abc123.jpg");
-    assert.equal(exact.stored[0]?.byteSize, CAP);
+    assert.equal(imageUploadFits(CAP - MAX_IMAGE_BYTES, MAX_IMAGE_BYTES), true);
+    assert.equal(imageUploadFits(CAP - MAX_IMAGE_BYTES + 1, MAX_IMAGE_BYTES), false);
+    const exact = await accept({
+      bytes: jpegOf(MAX_IMAGE_BYTES),
+      usedBytes: CAP - MAX_IMAGE_BYTES,
+    });
+    assert.equal(exact.stored[0]?.byteSize, MAX_IMAGE_BYTES);
+    let puts = 0;
+    let records = 0;
     await assert.rejects(
-      () => accept({ bytes: jpegOf(CAP), usedBytes: 1 }),
-      (error: unknown) => error instanceof HttpError && error.status === 413,
+      () =>
+        accept({
+          bytes: jpegOf(MAX_IMAGE_BYTES),
+          usedBytes: CAP - MAX_IMAGE_BYTES + 1,
+          putObject: async () => {
+            puts += 1;
+          },
+          record: async () => {
+            records += 1;
+          },
+        }),
+      (error: unknown) =>
+        error instanceof HttpError && error.status === 413 && error.message === IMAGE_CAP_ERROR,
+    );
+    assert.equal(puts, 0);
+    assert.equal(records, 0);
+  });
+
+  it("rejects the 101st image this month and a count that is not a safe integer", async () => {
+    assert.equal(MONTHLY_IMAGE_COUNT_CAP, 100);
+    assert.equal(imageCountFits(99), true);
+    assert.equal(imageCountFits(100), false);
+    assert.equal(imageCountFits(-1), false);
+    assert.equal(imageCountFits(1.5), false);
+    assert.equal(imageCountFits(Number.NaN), false);
+    const allowed = await accept({ usedCount: 99 });
+    assert.equal(allowed.puts.length, 1);
+    let puts = 0;
+    let records = 0;
+    const track = {
+      putObject: async () => {
+        puts += 1;
+      },
+      record: async () => {
+        records += 1;
+      },
+    };
+    for (const usedCount of [100, -1, 1.5, Number.NaN]) {
+      await assert.rejects(
+        () => accept({ usedCount, ...track }),
+        (error: unknown) =>
+          error instanceof HttpError && error.status === 413 && error.message === IMAGE_COUNT_ERROR,
+      );
+    }
+    assert.equal(puts, 0);
+    assert.equal(records, 0);
+  });
+
+  it("rejects the 31st image in 10 minutes and a recent count that is not a safe integer", async () => {
+    assert.equal(IMAGE_RATE_LIMIT, 30);
+    assert.equal(IMAGE_RATE_WINDOW_MS, 10 * 60 * 1000);
+    assert.equal(imageRateFits(29), true);
+    assert.equal(imageRateFits(30), false);
+    assert.equal(imageRateFits(-1), false);
+    assert.equal(imageRateFits(Number.POSITIVE_INFINITY), false);
+    const allowed = await accept({ recentCount: 29 });
+    assert.equal(allowed.puts.length, 1);
+    let puts = 0;
+    let records = 0;
+    const track = {
+      putObject: async () => {
+        puts += 1;
+      },
+      record: async () => {
+        records += 1;
+      },
+    };
+    for (const recentCount of [30, -1, 1.5, Number.NaN]) {
+      await assert.rejects(
+        () => accept({ recentCount, ...track }),
+        (error: unknown) =>
+          error instanceof HttpError && error.status === 429 && error.message === IMAGE_RATE_ERROR,
+      );
+    }
+    assert.equal(puts, 0);
+    assert.equal(records, 0);
+  });
+
+  it("checks per-file size, then monthly bytes, then count, then rate", async () => {
+    const tooBig = jpegOf(MAX_IMAGE_BYTES + 1);
+    let puts = 0;
+    const track = {
+      putObject: async () => {
+        puts += 1;
+      },
+      record: async () => {
+        throw new Error("record should not run");
+      },
+    };
+    await assert.rejects(
+      () =>
+        accept({
+          bytes: tooBig,
+          usedBytes: CAP,
+          usedCount: 100,
+          recentCount: 30,
+          ...track,
+        }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_TOO_LARGE_ERROR,
     );
     await assert.rejects(
-      () => accept({ bytes: jpegOf(3), usedBytes: CAP - 2 }),
+      () => accept({ bytes: tooBig, publicBaseUrl: "  ", ...track }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_CONFIG_ERROR,
+    );
+    await assert.rejects(
+      () =>
+        accept({
+          bytes: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]),
+          declaredType: "text/plain",
+          usedBytes: CAP,
+          usedCount: 100,
+          recentCount: 30,
+          ...track,
+        }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_TYPE_ERROR,
+    );
+    const hugeOther = new Uint8Array(MAX_IMAGE_BYTES + 1);
+    await assert.rejects(
+      () => accept({ bytes: hugeOther, declaredType: "text/plain", ...track }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_TYPE_ERROR,
+    );
+    await assert.rejects(
+      () => accept({ usedBytes: CAP, usedCount: 100, recentCount: 30, ...track }),
       (error: unknown) => error instanceof HttpError && error.message === IMAGE_CAP_ERROR,
     );
+    await assert.rejects(
+      () => accept({ usedCount: 100, recentCount: 30, ...track }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_COUNT_ERROR,
+    );
+    await assert.rejects(
+      () => accept({ usedCount: 99, recentCount: 30, ...track }),
+      (error: unknown) => error instanceof HttpError && error.message === IMAGE_RATE_ERROR,
+    );
+    assert.equal(puts, 0);
   });
 
   it("stores a public url for an allowed image under the cap", async () => {
@@ -278,10 +481,47 @@ describe("image upload acceptance", () => {
     );
   });
 
-  it("treats an advertised body over the monthly cap as too large", () => {
-    assert.equal(imageRequestTooLarge(String(CAP + 64 * 1024)), false);
-    assert.equal(imageRequestTooLarge(String(CAP + 64 * 1024 + 1)), true);
+  it("keeps the published byte and count caps", () => {
+    assert.equal(MAX_IMAGE_BYTES, 8 * 1024 * 1024);
+    assert.equal(MONTHLY_IMAGE_BYTE_CAP, 50 * 1024 * 1024);
+    assert.equal(MONTHLY_IMAGE_COUNT_CAP, 100);
+    assert.equal(IMAGE_RATE_LIMIT, 30);
+    assert.equal(IMAGE_RATE_WINDOW_MS, 10 * 60 * 1000);
+    assert.equal(imageRequestTooLarge(String(MONTHLY_IMAGE_BYTE_CAP)), true);
+  });
+
+  it("rejects a signed-out caller before the per-file size check stores anything", async () => {
+    let puts = 0;
+    let records = 0;
+    await assert.rejects(
+      () =>
+        accept({
+          userId: null,
+          bytes: jpegOf(MAX_IMAGE_BYTES + 1),
+          putObject: async () => {
+            puts += 1;
+          },
+          record: async () => {
+            records += 1;
+          },
+        }),
+      (error: unknown) => error instanceof HttpError && error.status === 401,
+    );
+    assert.equal(puts, 0);
+    assert.equal(records, 0);
+  });
+
+  it("treats an advertised body over 8 MB plus multipart overhead as too large", () => {
+    const overhead = 64 * 1024;
+    assert.equal(imageRequestTooLarge(String(MAX_IMAGE_BYTES + overhead)), false);
+    assert.equal(imageRequestTooLarge(String(MAX_IMAGE_BYTES + overhead + 1)), true);
     assert.equal(imageRequestTooLarge(null), false);
+    assert.equal(imageRequestTooLarge(""), false);
+    const mcpLimit = MAX_IMAGE_DATA_LENGTH + overhead;
+    assert.equal(mcpImageBodyTooLarge(String(mcpLimit)), false);
+    assert.equal(mcpImageBodyTooLarge(String(mcpLimit + 1)), true);
+    assert.equal(mcpImageBodyTooLarge(null), false);
+    assert.equal(mcpImageBodyTooLarge(""), false);
   });
 });
 
@@ -530,6 +770,10 @@ describe("note image wiring", () => {
     assert.match(store, /acceptImageUpload/);
     assert.match(store, /putR2Object/);
     assert.match(store, /utcMonthWindow/);
+    assert.match(store, /imageUsageStart\(now\)/);
+    assert.match(store, /usedBytes: usage\.usedBytes/);
+    assert.match(store, /usedCount: usage\.usedCount/);
+    assert.match(store, /recentCount: usage\.recentCount/);
     assert.doesNotMatch(store, /vercel/);
     assert.match(schema, /image_upload/);
     assert.match(schema, /onDelete: "set null"/);

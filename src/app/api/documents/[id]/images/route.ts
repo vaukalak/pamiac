@@ -1,12 +1,12 @@
 import { uploadNoteImage } from "@/lib/note-image";
-import { IMAGE_CAP_ERROR, imageRequestTooLarge } from "@/lib/image-upload";
+import { IMAGE_TOO_LARGE_ERROR, imageRequestTooLarge } from "@/lib/image-upload";
 import { errorResponse, HttpError, json } from "@/lib/http";
 
 type Context = { params: Promise<{ id: string }> };
 
 async function imageFile(request: Request) {
   if (imageRequestTooLarge(request.headers.get("content-length"))) {
-    throw new HttpError(413, IMAGE_CAP_ERROR);
+    throw new HttpError(413, IMAGE_TOO_LARGE_ERROR);
   }
   const form = await request.formData();
   const file = form.get("file");

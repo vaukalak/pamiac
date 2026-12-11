@@ -9,7 +9,14 @@ import {
   type AgentScope,
 } from "@/lib/documents";
 import { HttpError } from "@/lib/http";
-import { acceptImageUpload, imageBytesThisMonth, utcMonthWindow } from "@/lib/image-upload";
+import {
+  acceptImageUpload,
+  imageBytesThisMonth,
+  imageCountThisMonth,
+  imageUsageStart,
+  recentImageCount,
+  utcMonthWindow,
+} from "@/lib/image-upload";
 import { putR2Object, readR2Config } from "@/lib/r2";
 
 async function usedImageBytes(
@@ -17,7 +24,8 @@ async function usedImageBytes(
   userId: string,
   now: Date,
 ) {
-  const { start, end } = utcMonthWindow(now);
+  const since = imageUsageStart(now);
+  const { end } = utcMonthWindow(now);
   const rows = await tx
     .select({
       userId: imageUploads.userId,
@@ -28,11 +36,15 @@ async function usedImageBytes(
     .where(
       and(
         eq(imageUploads.userId, userId),
-        gte(imageUploads.createdAt, start),
+        gte(imageUploads.createdAt, since),
         lt(imageUploads.createdAt, end),
       ),
     );
-  return imageBytesThisMonth(rows, userId, now);
+  return {
+    usedBytes: imageBytesThisMonth(rows, userId, now),
+    usedCount: imageCountThisMonth(rows, userId, now),
+    recentCount: recentImageCount(rows, userId, now),
+  };
 }
 
 async function storeNoteImage(
@@ -44,13 +56,15 @@ async function storeNoteImage(
   const now = new Date();
   return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
-    const usedBytes = await usedImageBytes(tx, userId, now);
+    const usage = await usedImageBytes(tx, userId, now);
     return acceptImageUpload({
       userId,
       documentId,
       bytes: file.bytes,
       declaredType: file.type,
-      usedBytes,
+      usedBytes: usage.usedBytes,
+      usedCount: usage.usedCount,
+      recentCount: usage.recentCount,
       publicBaseUrl: config.publicBaseUrl,
       putObject: (object) =>
         putR2Object(config, {
