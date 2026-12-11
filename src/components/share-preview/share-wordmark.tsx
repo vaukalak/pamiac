@@ -12,6 +12,7 @@ export function ShareWordmark(props: Properties) {
     <div
       style={{
         display: "flex",
+        flexShrink: 0,
         color: display ? sharePalette.text : sharePalette.lime,
         fontFamily: shareFont,
         fontSize: display ? 92 : 28,

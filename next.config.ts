@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
     "/api/mcp": ["./skills/pamiac/**/*"],
     "/share-card.png": ["./assets/*.ttf"],
     "/d/**/share-card.png": ["./assets/*.ttf"],
+    "/privacy/share-card.png": ["./assets/*.ttf"],
+    "/terms/share-card.png": ["./assets/*.ttf"],
   },
   agentRules: false,
 };
