@@ -28,6 +28,7 @@ import {
 import { UML_KINDS, UML_RELATIONS } from "@/lib/diagram";
 import { diagramPatchSchema } from "@/lib/diagram-patch";
 import { decodeImageBase64 } from "@/lib/image-base64";
+import { MAX_IMAGE_DATA_LENGTH } from "@/lib/image-upload";
 import { HttpError } from "@/lib/http";
 import { MCP_INSTRUCTIONS, UPDATE_DIAGRAM_DESCRIPTION } from "@/lib/mcp-instructions";
 import {
@@ -192,8 +193,8 @@ const updateNoteInput = z
 const uploadImageInput = z
   .object({
     id: documentId,
-    data: z.string(),
-    mediaType: z.string().optional(),
+    data: z.string().max(MAX_IMAGE_DATA_LENGTH),
+    mediaType: z.string().max(200).optional(),
   })
   .strict();
 
@@ -495,7 +496,7 @@ export function createPamiacMcpServer(
     "upload_image",
     {
       description:
-        "Store a JPEG, PNG, WebP, or GIF on a note. data is base64 without a data: URL prefix. Returns { url }. Then put ![description](url) into the note with update_note and version from read_document.",
+        "Store a JPEG, PNG, WebP, or GIF on a note. data is base64 without a data: URL prefix. Returns { url }. Then put ![description](url) into the note with update_note and version from read_document. One image is at most 8 MB; 50 MB and 100 images per UTC month; 30 images in 10 minutes.",
       inputSchema: uploadImageInput,
       outputSchema: uploadImageOutput,
       annotations: createAnnotations,
