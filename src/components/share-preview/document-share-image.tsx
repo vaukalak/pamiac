@@ -12,7 +12,7 @@ export async function documentShareImage(props: Properties) {
   const { id } = await params;
   const preview = await loadSharePreview(id);
   const card = preview.publicNote ? (
-    <NoteShareCard lines={preview.lines} title={preview.title} />
+    <NoteShareCard description={preview.description} lines={preview.lines} title={preview.title} />
   ) : (
     <ShareCard />
   );

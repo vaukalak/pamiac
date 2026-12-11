@@ -2,13 +2,18 @@ import type { Metadata } from "next";
 import { PublicNote } from "@/components/public-note/public-note";
 import { privacyNote } from "@/lib/public-notes";
 import { getLibrarySession } from "@/lib/session";
+import {
+  publicNoteShareTarget,
+  sharePageMetadata,
+  sharePreviewFromPublicNote,
+} from "@/lib/share-preview";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Privacy policy",
-  description: "How Pamiac handles your account, notes, diagrams, and the ChatGPT plugin.",
-};
+export const metadata: Metadata = sharePageMetadata(
+  sharePreviewFromPublicNote(privacyNote),
+  publicNoteShareTarget("/privacy"),
+);
 
 export default async function PrivacyPage() {
   const result = await getLibrarySession();

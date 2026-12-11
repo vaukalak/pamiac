@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { serializeBlockMarkdown, type BlockMarkdownNode } from "./block-link.ts";
 import { defaultTitle } from "./content.ts";
 import { packNoteContent } from "./note-blocks.ts";
+import { privacyNote, termsNote } from "./public-notes.ts";
 import {
   SHARE_APP_DESCRIPTION,
   SHARE_APP_TITLE,
@@ -13,10 +14,12 @@ import {
   appShareTarget,
   documentShareTarget,
   noteShareExcerpt,
+  publicNoteShareTarget,
   shareImageAlt,
   sharePageMetadata,
   sharePreviewForId,
   sharePreviewFromDocument,
+  sharePreviewFromPublicNote,
   sharePreviewLines,
   type ShareDocument,
   type SharePreview,
@@ -245,6 +248,96 @@ describe("sharePreviewForId", () => {
   });
 });
 
+describe("static public notes", () => {
+  afterEach(() => {
+    if (originalBaseUrl === undefined) delete process.env.BETTER_AUTH_URL;
+    else process.env.BETTER_AUTH_URL = originalBaseUrl;
+  });
+
+  it("builds an article preview from the note markdown without a database document", () => {
+    process.env.BETTER_AUTH_URL = "https://pamiac.com";
+
+    for (const [note, path] of [
+      [privacyNote, "/privacy"],
+      [termsNote, "/terms"],
+    ] as const) {
+      const preview = sharePreviewFromPublicNote(note);
+      const metadata = sharePageMetadata(preview, publicNoteShareTarget(path));
+      const image = metadata.openGraph.images[0];
+
+      assert.equal(preview.publicNote, true);
+      assert.equal(preview.title, note.title);
+      assert.equal(metadata.title, note.title);
+      assert.equal(metadata.openGraph.title, note.title);
+      assert.equal(metadata.twitter.title, note.title);
+      assert.notEqual(metadata.title, SHARE_APP_TITLE);
+      assert.notEqual(metadata.openGraph.title, SHARE_GENERIC_TITLE);
+      assert.equal(metadata.description, noteShareExcerpt(note.markdown));
+      assert.equal(metadata.openGraph.description, metadata.description);
+      assert.equal(metadata.twitter.description, metadata.description);
+      assert.notEqual(metadata.description, SHARE_APP_DESCRIPTION);
+      assert.equal(metadata.description.includes("#"), false);
+      assert.equal(metadata.description.includes("**"), false);
+      assert.equal(metadata.openGraph.type, "article");
+      assert.equal(metadata.openGraph.siteName, SHARE_APP_TITLE);
+      assert.equal(metadata.openGraph.url, `https://pamiac.com${path}`);
+      assert.notEqual(metadata.openGraph.url, "https://pamiac.com");
+      assert.equal(image.url, `https://pamiac.com${path}/share-card.png`);
+      assert.equal(image.url.endsWith(".png"), true);
+      assert.equal(image.width, 1200);
+      assert.equal(image.height, 630);
+      assert.deepEqual(metadata.twitter.images, [image.url]);
+      assert.ok(preview.lines.length > 0);
+    }
+  });
+
+  it("serves privacy and terms cards from their own png routes", () => {
+    const privacyPage = readFileSync(new URL("../app/privacy/page.tsx", import.meta.url), "utf8");
+    const termsPage = readFileSync(new URL("../app/terms/page.tsx", import.meta.url), "utf8");
+    const image = readFileSync(
+      new URL("../components/share-preview/public-note-share-image.tsx", import.meta.url),
+      "utf8",
+    );
+    const card = readFileSync(
+      new URL("../components/share-preview/note-share-card.tsx", import.meta.url),
+      "utf8",
+    );
+    const privacyRoute = readFileSync(
+      new URL("../app/privacy/share-card.png/route.ts", import.meta.url),
+      "utf8",
+    );
+    const termsRoute = readFileSync(
+      new URL("../app/terms/share-card.png/route.ts", import.meta.url),
+      "utf8",
+    );
+
+    for (const page of [privacyPage, termsPage]) {
+      assert.match(page, /sharePageMetadata\(/);
+      assert.match(page, /sharePreviewFromPublicNote\(/);
+      assert.equal(page.includes("getDocumentBundle"), false);
+      assert.doesNotMatch(page, /opengraph-image|twitter-image/);
+    }
+    assert.match(privacyPage, /publicNoteShareTarget\("\/privacy"\)/);
+    assert.match(termsPage, /publicNoteShareTarget\("\/terms"\)/);
+    assert.match(image, /sharePreviewFromPublicNote\(note\)/);
+    assert.match(image, /description=\{preview\.description\}/);
+    assert.match(image, /return shareImageResponse\(/);
+    assert.equal(image.includes("getDocumentBundle"), false);
+    assert.match(card, /description,/);
+    assert.match(card, /articleOpening\(lines, description\)/);
+    assert.match(card, /source\.slice\(0, CARD_LINE_LIMIT\)/);
+    assert.match(card, /continued\.length > 0 \? continued : lines/);
+    assert.match(privacyRoute, /publicNoteShareImage\(\{ note: privacyNote \}\)/);
+    assert.match(termsRoute, /publicNoteShareImage\(\{ note: termsNote \}\)/);
+    assert.match(privacyRoute, /export const runtime = "nodejs"/);
+    assert.match(termsRoute, /export const runtime = "nodejs"/);
+    assert.equal(existsSync(new URL("../app/privacy/opengraph-image.tsx", import.meta.url)), false);
+    assert.equal(existsSync(new URL("../app/privacy/twitter-image.tsx", import.meta.url)), false);
+    assert.equal(existsSync(new URL("../app/terms/opengraph-image.tsx", import.meta.url)), false);
+    assert.equal(existsSync(new URL("../app/terms/twitter-image.tsx", import.meta.url)), false);
+  });
+});
+
 describe("share targets", () => {
   afterEach(() => {
     if (originalBaseUrl === undefined) delete process.env.BETTER_AUTH_URL;
@@ -317,7 +410,10 @@ describe("share wiring", () => {
     assert.doesNotMatch(page, /opengraph-image|twitter-image/);
     assert.match(image, /loadSharePreview\(id\)/);
     assert.match(image, /preview\.publicNote \?/);
-    assert.match(image, /<NoteShareCard lines=\{preview\.lines\} title=\{preview\.title\} \/>/);
+    assert.match(
+      image,
+      /<NoteShareCard\s+description=\{preview\.description\}\s+lines=\{preview\.lines\}\s+title=\{preview\.title\}\s+\/>/,
+    );
     assert.match(image, /<ShareCard \/>/);
     assert.match(image, /return shareImageResponse\(card\)/);
     assert.doesNotMatch(image, /notFound/);

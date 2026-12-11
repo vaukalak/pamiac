@@ -60,13 +60,22 @@ export function noteShareExcerpt(content: string) {
   const prose = parseShareLines(noteShareMarkdown(content))
     .map((line) => line.text)
     .join(" ");
-  return excerpt(prose, SHARE_EXCERPT_LENGTH) || SHARE_EMPTY_NOTE;
+  return clipShareExcerpt(excerpt(prose, SHARE_EXCERPT_LENGTH)) || SHARE_EMPTY_NOTE;
 }
 
 export function sharePreviewLines(content: string) {
   return parseShareLines(noteShareMarkdown(content))
     .slice(0, SHARE_PREVIEW_LINE_LIMIT)
     .map((line) => ({ ...line, text: clipLine(line.text) }));
+}
+
+export function sharePreviewFromPublicNote(note: { title: string; markdown: string }) {
+  return sharePreviewFromDocument({
+    title: note.title,
+    content: note.markdown,
+    type: "note",
+    visibility: "public",
+  });
 }
 
 export function sharePreviewFromDocument(document: ShareDocument | null | undefined): SharePreview {
@@ -121,6 +130,13 @@ export function documentShareTarget(id: string): SharePageTarget {
   return {
     url: `${appBaseUrl()}${documentPath}`,
     imagePath: `${documentPath}/share-card.png`,
+  };
+}
+
+export function publicNoteShareTarget(path: "/privacy" | "/terms"): SharePageTarget {
+  return {
+    url: `${appBaseUrl()}${path}`,
+    imagePath: `${path}/share-card.png`,
   };
 }
 
@@ -221,6 +237,13 @@ function stripEmphasis(value: string) {
     text = next;
   }
   return text.replace(/[*~]+/g, "");
+}
+
+function clipShareExcerpt(value: string) {
+  if (!value.endsWith("…")) return value;
+  const body = value.slice(0, -1).trimEnd();
+  const word = body.replace(/\s+\S*$/, "").trimEnd();
+  return `${word || body}…`;
 }
 
 function clipLine(text: string) {
