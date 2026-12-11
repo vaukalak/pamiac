@@ -25,7 +25,13 @@ export const dynamic = "force-dynamic";
 
 interface Properties {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ view?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; requests?: string | string[] }>;
+}
+
+function requestQuery(value: string | string[] | undefined) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value[0] ?? "";
+  return null;
 }
 
 export async function generateMetadata(props: Properties): Promise<Metadata> {
@@ -38,6 +44,7 @@ export default async function DocumentPage(props: Properties) {
   const { params, searchParams } = props;
   const { id } = await params;
   const query = await searchParams;
+  const requests = requestQuery(query.requests);
   if (!process.env.DATABASE_URL) return <SetupScreen />;
   const result = await getLibrarySession();
   if (result.status === "error") return <SetupScreen detail={result.message} />;
@@ -127,7 +134,7 @@ export default async function DocumentPage(props: Properties) {
   const spaceName = user ? documentSpaceLabel(bundle.document.workspaceId, workspaces) : null;
   const body =
     access.level === "none" ? (
-      <PrivateDocument id={id} signedIn={Boolean(user)} type={documentType} />
+      <PrivateDocument id={id} requests={requests} signedIn={Boolean(user)} type={documentType} />
     ) : access.level === "locked" ? (
       <LockedDocument
         id={id}
@@ -137,13 +144,13 @@ export default async function DocumentPage(props: Properties) {
       />
     ) : (
       <DocumentScreen
-        key={bundle.document.visibility}
         canEdit={access.level === "edit"}
         content={renderedContent}
         emails={bundle.emails}
         hasPassword={Boolean(bundle.document.passwordHash)}
         id={bundle.document.id}
         isOwner={access.level === "edit" && access.reason === "owner"}
+        requests={requests}
         signedIn={Boolean(user)}
         spaceName={spaceName}
         title={bundle.document.title}

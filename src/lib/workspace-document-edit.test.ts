@@ -129,10 +129,9 @@ describe("workspace member content edit", () => {
 
     assert.match(tools, /<SaveState canEdit=\{canEdit\} id=\{id\} \/>/);
     assert.match(tools, /\{isOwner \? \(/);
-    assert.match(
-      tools,
-      /<DocumentOwnerActions id=\{id\} kind=\{type\} onShare=\{\(\) => setSharing\(true\)\} \/>/,
-    );
+    assert.match(tools, /<DocumentOwnerActions/);
+    assert.match(tools, /requestId=\{isOwner \? requests : null\}/);
+    assert.match(tools, /onShare=\{\(\) => setSharing\(true\)\}/);
     assert.equal(/\{canEdit \? \(/.test(tools), false);
     assert.match(screen, /<NoteDocument[\s\S]*canEdit=\{canEdit\}/);
     assert.match(screen, /<UmlEditor editable=\{canEdit\}/);

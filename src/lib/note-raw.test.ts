@@ -28,7 +28,10 @@ describe("raw note view", () => {
       page.indexOf("const spaceName"),
     );
 
-    assert.match(page, /searchParams: Promise<\{ view\?: string \| string\[\] \}>/);
+    assert.match(
+      page,
+      /searchParams: Promise<\{ view\?: string \| string\[\]; requests\?: string \| string\[\] \}>/,
+    );
     assert.match(gate, /documentType === "note"/);
     assert.match(gate, /access\.level === "view" \|\| access\.level === "edit"/);
     assert.match(gate, /<NoteRawView markdown=\{noteExportMarkdown\(renderedContent\)\} \/>/);

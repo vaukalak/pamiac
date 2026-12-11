@@ -183,8 +183,10 @@ export async function sendDocumentPermissionRequest({
 }) {
   const title = oneLine(documentTitle) || "a private document";
   const who = oneLine(requesterName || requesterEmail) || "Someone";
+  const address = oneLine(requesterEmail);
   const text = noteAccessRequestText({
     requesterName: who,
+    requesterEmail: address,
     noteTitle: title,
     viewUrl: url,
     approveUrl,
@@ -196,6 +198,7 @@ export async function sendDocumentPermissionRequest({
     subject: `${who} requested access to "${title}"`,
     react: createElement(NoteAccessRequestEmail, {
       requesterName: who,
+      requesterEmail: address,
       noteTitle: title,
       viewUrl: url,
       approveUrl,

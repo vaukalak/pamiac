@@ -3242,3 +3242,40 @@
   outline: 2px solid var(--home-text);
   outline-offset: 3px;
 }
+.library-shell .sharing-requests {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.library-shell .sharing-request {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--home-hair-strong);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.library-shell .sharing-request.is-current {
+  border-color: var(--home-lime);
+}
+.library-shell .sharing-request-person,
+.library-shell .sharing-request-blocked {
+  display: grid;
+  gap: 4px;
+}
+.library-shell .sharing-request .sharing-request-name {
+  color: var(--home-text);
+  font-weight: 650;
+}
+.library-shell .sharing-request .badge {
+  justify-self: start;
+}
+.library-shell .sharing-request .row-actions {
+  align-items: flex-start;
+}
+.library-shell .sharing-request-action {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}

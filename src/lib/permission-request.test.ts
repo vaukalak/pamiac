@@ -81,21 +81,21 @@ describe("private document permission request", () => {
     assert.doesNotMatch(page, /if \(access\.level === "none"\) notFound\(\)/);
     assert.match(
       page,
-      /<PrivateDocument id=\{id\} signedIn=\{Boolean\(user\)\} type=\{documentType\} \/>/,
+      /<PrivateDocument[\s\S]*requests=\{requests\}[\s\S]*signedIn=\{Boolean\(user\)\}[\s\S]*type=\{documentType\}/,
     );
     assert.doesNotMatch(page, /<PrivateDocument[^>]*content=/);
 
     assert.match(gate, /<Page className="library-main">/);
-    assert.match(
-      gate,
-      /signedIn \? <RequestPermissions id=\{id\} \/> : <PrivateSignIn id=\{id\} type=\{type\} \/>/,
-    );
+    assert.match(gate, /<RequestPermissions id=\{id\} \/>/);
+    assert.match(gate, /<PrivateSignIn id=\{id\} requests=\{requests\} type=\{type\} \/>/);
     assert.doesNotMatch(gate, /permission-request/);
 
     assert.match(signIn, /Login to view private note/);
     assert.match(signIn, /Login to view private diagram/);
     assert.match(signIn, /This document is private\./);
     assert.match(signIn, /\/login\?next=\/d\/\$\{id\}/);
+    assert.match(signIn, /\?requests=\$\{encodeURIComponent\(requests\)\}/);
+    assert.match(signIn, /\/login\?next=\$\{encodeURIComponent\(next\)\}/);
     assert.match(signIn, /Continue with email/);
     assert.doesNotMatch(signIn, /Request permissions/);
 

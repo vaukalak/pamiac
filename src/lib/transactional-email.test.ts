@@ -209,7 +209,7 @@ describe("transactional email delivery", () => {
     const sent = await captureSend(() =>
       sendDocumentPermissionRequest({
         email: "owner@example.com",
-        requesterEmail: "ada@example.com",
+        requesterEmail: "a<b>@example.com",
         requesterName: "Ada <b>",
         documentTitle: 'Plan "A"',
         url: "https://pamiac.test/d/note-1",
@@ -218,10 +218,14 @@ describe("transactional email delivery", () => {
     const html = String(sent.body.html);
     assert.equal(sent.body.subject, 'Ada <b> requested access to "Plan "A""');
     assert.match(html, /Ada &lt;b&gt;/);
+    assert.match(html, /a&lt;b&gt;@example.com/);
     assert.match(html, /View note/);
     assert.match(html, /https:\/\/pamiac\.test\/d\/note-1/);
+    assert.match(html, /Share access opens this note/);
     assert.doesNotMatch(html, /Approve request/);
+    assert.doesNotMatch(html, /workspace settings/);
     assert.match(String(sent.body.text), /note-1/);
+    assert.match(String(sent.body.text), /a<b>@example.com/);
     assert.doesNotMatch(sent.logs.join("\n"), /note-1/);
   });
 
@@ -230,15 +234,35 @@ describe("transactional email delivery", () => {
       sendDocumentPermissionRequest({
         email: "owner@example.com",
         requesterEmail: "ada@example.com",
+        requesterName: "Ada",
         documentTitle: "Plan",
         url: "https://pamiac.test/d/note-1",
         approveUrl: "https://pamiac.test/share-requests/request-1",
       }),
     );
     const html = String(sent.body.html);
-    assert.match(html, /Approve request →/);
+    const text = String(sent.body.text);
+    assert.match(html, /Share access/);
+    assert.doesNotMatch(html, /Approve request/);
+    assert.match(html, /Ada \(ada@example.com\)/);
     assert.match(html, /href="https:\/\/pamiac\.test\/share-requests\/request-1"/);
     assert.match(html, /href="https:\/\/pamiac\.test\/d\/note-1"/);
+    assert.match(text, /https:\/\/pamiac\.test\/share-requests\/request-1/);
+    assert.match(text, /Share access opens this note/);
+    assert.doesNotMatch(text, /workspace settings/);
+
+    const same = await captureSend(() =>
+      sendDocumentPermissionRequest({
+        email: "owner@example.com",
+        requesterEmail: "Ada@Example.com",
+        requesterName: "ada@example.com",
+        documentTitle: "Plan",
+        url: "https://pamiac.test/d/note-1",
+        approveUrl: "https://pamiac.test/d/note-1?requests=request-1",
+      }),
+    );
+    assert.doesNotMatch(String(same.body.html), /\(ada@example.com\)/i);
+    assert.match(String(same.body.text), /ada@example.com would like to access/);
   });
 
   it("surfaces a provider failure without the secret URL", async () => {
@@ -280,7 +304,11 @@ describe("transactional email delivery", () => {
     assert.match(auth, /resetPasswordTokenExpiresIn: PASSWORD_RESET_EXPIRES_SECONDS/);
     assert.doesNotMatch(auth, /requireEmailVerification:\s*true/);
     assert.match(people, /inviterName/);
-    assert.doesNotMatch(request, /approveUrl/);
+    assert.match(
+      request,
+      /approveUrl: `\$\{appBaseUrl\(\)\}\/d\/\$\{documentId\}\?requests=\$\{inserted\.id\}`/,
+    );
+    assert.doesNotMatch(request, /workspace settings/);
     assert.ok(update.indexOf("insert(documentShares)") < update.indexOf("sendNoteShared"));
     assert.match(update, /inArray\(documentShares\.email, pending\)/);
     assert.doesNotMatch(update, /current\.content/);

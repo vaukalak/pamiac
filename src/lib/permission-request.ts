@@ -1,10 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb } from "@/db";
 import { documentPermissionRequests, documentShares, documents, user } from "@/db/schema";
 import { resolveAccess, type Visibility } from "@/lib/access";
 import { appBaseUrl, appSecret } from "@/lib/config";
-import { isDocumentWorkspaceMember } from "@/lib/documents";
+import { isDocumentWorkspaceMember, updateShare } from "@/lib/documents";
 import { HttpError } from "@/lib/http";
 import { sendDocumentPermissionRequest } from "@/lib/mail";
 import { unlockCookieName, unlockMatches } from "@/lib/passwords";
@@ -113,6 +113,7 @@ export async function requestDocumentPermission(caller: Caller, documentId: stri
       requesterName,
       documentTitle: document.title,
       url: `${appBaseUrl()}/d/${documentId}`,
+      approveUrl: `${appBaseUrl()}/d/${documentId}?requests=${inserted.id}`,
     });
   } catch (error) {
     await db
@@ -123,4 +124,109 @@ export async function requestDocumentPermission(caller: Caller, documentId: stri
   }
 
   return { requested: true as const };
+}
+
+async function ownedShareDocument(ownerId: string, documentId: string) {
+  const [document] = await getDb()
+    .select({
+      id: documents.id,
+      visibility: documents.visibility,
+    })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.ownerId, ownerId)));
+  if (!document) throw new HttpError(404, "Document not found");
+  return document;
+}
+
+async function requestRow(documentId: string, requestId: string) {
+  const [row] = await getDb()
+    .select({
+      id: documentPermissionRequests.id,
+      email: user.email,
+    })
+    .from(documentPermissionRequests)
+    .innerJoin(user, eq(user.id, documentPermissionRequests.requesterId))
+    .where(
+      and(
+        eq(documentPermissionRequests.id, requestId),
+        eq(documentPermissionRequests.documentId, documentId),
+      ),
+    );
+  if (!row) throw new HttpError(404, "Document not found");
+  return row;
+}
+
+export async function listDocumentPermissionRequests(ownerId: string, documentId: string) {
+  await ownedShareDocument(ownerId, documentId);
+  const rows = await getDb()
+    .select({
+      id: documentPermissionRequests.id,
+      name: user.name,
+      email: user.email,
+      createdAt: documentPermissionRequests.createdAt,
+    })
+    .from(documentPermissionRequests)
+    .innerJoin(user, eq(user.id, documentPermissionRequests.requesterId))
+    .where(eq(documentPermissionRequests.documentId, documentId))
+    .orderBy(asc(documentPermissionRequests.createdAt));
+  return {
+    requests: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      createdAt:
+        row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
+    })),
+  };
+}
+
+export async function grantDocumentPermissionRequest(
+  ownerId: string,
+  documentId: string,
+  requestId: string,
+) {
+  const document = await ownedShareDocument(ownerId, documentId);
+  const request = await requestRow(documentId, requestId);
+  if (document.visibility === "public" || document.visibility === "password") {
+    throw new HttpError(
+      409,
+      "Share access is unavailable while this document is public or password-protected",
+    );
+  }
+  const shares = await getDb()
+    .select({ email: documentShares.email })
+    .from(documentShares)
+    .where(eq(documentShares.documentId, documentId));
+  const emails = [...shares.map((share) => share.email), request.email];
+  const share = await updateShare(ownerId, documentId, {
+    visibility: "emails",
+    emails,
+  });
+  await getDb()
+    .delete(documentPermissionRequests)
+    .where(
+      and(
+        eq(documentPermissionRequests.id, requestId),
+        eq(documentPermissionRequests.documentId, documentId),
+      ),
+    );
+  return share;
+}
+
+export async function dismissDocumentPermissionRequest(
+  ownerId: string,
+  documentId: string,
+  requestId: string,
+) {
+  await ownedShareDocument(ownerId, documentId);
+  await requestRow(documentId, requestId);
+  await getDb()
+    .delete(documentPermissionRequests)
+    .where(
+      and(
+        eq(documentPermissionRequests.id, requestId),
+        eq(documentPermissionRequests.documentId, documentId),
+      ),
+    );
+  return { dismissed: true };
 }

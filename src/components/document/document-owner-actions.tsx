@@ -2,14 +2,20 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { DocumentRequestsButton } from "@/components/document/document-requests-button";
 import { NoteNotifyButton } from "@/components/note-notify/note-notify-button";
+import type { ShareResult } from "@/components/share/share-result";
+import type { Visibility } from "@/lib/access";
 import { Alert } from "@/ui/Alert";
 import { Button } from "@/ui/Button";
 
 interface Properties {
   id: string;
   kind: "note" | "diagram";
+  requestId: string | null;
+  visibility: Visibility;
   onShare: () => void;
+  onShared: (share: ShareResult) => void;
 }
 
 async function deleteDocument(id: string) {
@@ -18,7 +24,7 @@ async function deleteDocument(id: string) {
 }
 
 export function DocumentOwnerActions(props: Properties) {
-  const { id, kind, onShare } = props;
+  const { id, kind, requestId, visibility, onShare, onShared } = props;
   const router = useRouter();
   const remove = useMutation({
     mutationFn: () => deleteDocument(id),
@@ -39,6 +45,12 @@ export function DocumentOwnerActions(props: Properties) {
       <Button className="secondary small" onClick={onShare} type="button">
         Share
       </Button>
+      <DocumentRequestsButton
+        documentId={id}
+        highlightId={requestId}
+        visibility={visibility}
+        onShared={onShared}
+      />
       {kind === "note" ? <NoteNotifyButton documentId={id} /> : null}
       <Button
         className="danger icon-button"
